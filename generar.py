@@ -1,11 +1,12 @@
 """Genera una imagen y un video vertical y los envía por Telegram."""
-import io, os, random, subprocess, sys
+import glob, io, os, random, subprocess, sys
 import requests
 from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 FUENTE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 FPS = 30
 MARCA = "El Rincón del Postre en Casa"
+AGENTE = "RinconDelPostre/1.0"
 
 titulo = os.getenv("TITULO") or "Postres en vasos para sorprender"
 frases = [f.strip() for f in (os.getenv("FRASES") or
@@ -15,30 +16,59 @@ frases = [f.strip() for f in (os.getenv("FRASES") or
 busqueda = os.getenv("BUSQUEDA") or "dessert glass"
 
 
-def fotos():
-    """Fotos de Pixabay. Sin clave, devuelve un fondo liso."""
-    clave = os.getenv("PIXABAY_API_KEY")
-    if not clave:
-        print("Sin clave de Pixabay: se usa un fondo liso.")
-        return [Image.new("RGB", (1080, 1920), (120, 60, 60))]
-    try:
-        r = requests.get("https://pixabay.com/api/", timeout=60,
-                         params={"key": clave, "q": busqueda[:100], "image_type": "photo",
-                                 "orientation": "vertical", "safesearch": "true", "per_page": 15})
-        if not r.ok:
-            sys.exit(f"Pixabay respondió con error {r.status_code}")
-        hallazgos = r.json().get("hits", [])
-        if not hallazgos:
-            sys.exit("Pixabay no encontró fotos para esa búsqueda")
-        salida = []
-        for f in random.sample(hallazgos, min(len(frases), len(hallazgos))):
-            d = requests.get(f["largeImageURL"], timeout=60)
+def descargar(direcciones):
+    """Descarga las fotos; saltea las que fallen."""
+    salida = []
+    for url in direcciones:
+        try:
+            d = requests.get(url, timeout=60, headers={"User-Agent": AGENTE})
             d.raise_for_status()
             salida.append(Image.open(io.BytesIO(d.content)).convert("RGB"))
-        return salida
-    except requests.RequestException:
-        # No se imprime el error: la dirección contiene la clave.
-        sys.exit("No se pudo descargar las fotos de Pixabay")
+        except (requests.RequestException, OSError):
+            print("Una foto no se pudo descargar.")
+        if len(salida) == len(frases):
+            break
+    return salida
+
+
+def de_pixabay(clave):
+    r = requests.get("https://pixabay.com/api/", timeout=60,
+                     params={"key": clave, "q": busqueda[:100], "image_type": "photo",
+                             "orientation": "vertical", "safesearch": "true", "per_page": 15})
+    r.raise_for_status()
+    return [f["largeImageURL"] for f in r.json().get("hits", [])]
+
+
+def de_openverse():
+    """Sin cuenta. Solo fotos de dominio público (cc0, pdm): no exigen atribución."""
+    r = requests.get("https://api.openverse.org/v1/images/", timeout=60,
+                     headers={"User-Agent": AGENTE},
+                     params={"q": busqueda, "license": "cc0,pdm", "category": "photograph",
+                             "mature": "false", "page_size": 20})
+    r.raise_for_status()
+    return [f["url"] for f in r.json().get("results", [])]
+
+
+def fotos():
+    """Primero las fotos propias (carpeta fotos/), después Pixabay y por último Openverse."""
+    propias = sorted(glob.glob("fotos/*.[jJpP]*[gG]"))
+    if propias:
+        print(f"Se usan {len(propias)} fotos propias.")
+        return [ImageOps.exif_transpose(Image.open(p)).convert("RGB") for p in propias[:6]]
+    clave = os.getenv("PIXABAY_API_KEY")
+    try:
+        direcciones = de_pixabay(clave) if clave else de_openverse()
+    except (requests.RequestException, ValueError):
+        # No se imprime el error: la dirección puede contener la clave.
+        print("El banco de fotos no respondió.")
+        direcciones = []
+    random.shuffle(direcciones)
+    salida = descargar(direcciones)
+    if not salida:
+        print("No hay fotos: se usa un fondo liso.")
+        return [Image.new("RGB", (1080, 1920), (120, 60, 60))]
+    print(f"Fotos descargadas: {len(salida)}")
+    return salida
 
 
 def partir(d, texto, fuente, ancho):

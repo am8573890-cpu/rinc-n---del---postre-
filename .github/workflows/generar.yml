@@ -1,6 +1,8 @@
 name: Generar imagen y video
 
 on:
+  push:
+    paths: [generar.py, .github/workflows/generar.yml, 'fotos/**']
   workflow_dispatch:
     inputs:
       titulo:
@@ -32,3 +34,9 @@ jobs:
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imagen-y-video
+          path: |
+            imagen.jpg
+            video.mp4
