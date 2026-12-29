@@ -12,30 +12,33 @@ frases = [f.strip() for f in (os.getenv("FRASES") or
           "¿Querés preparar postres en vasos?|Recetas paso a paso|"
           "Mousse, tiramisú y cheesecake|Ideas de presentación|"
           "Enlace en la publicación").split("|") if f.strip()][:6]
-busqueda = os.getenv("BUSQUEDA") or "layered dessert in glass"
+busqueda = os.getenv("BUSQUEDA") or "dessert glass"
 
 
 def fotos():
-    """Fotos de Pexels. Sin clave, devuelve un fondo liso."""
-    clave = os.getenv("PEXELS_API_KEY")
+    """Fotos de Pixabay. Sin clave, devuelve un fondo liso."""
+    clave = os.getenv("PIXABAY_API_KEY")
     if not clave:
-        print("Sin clave de Pexels: se usa un fondo liso.")
+        print("Sin clave de Pixabay: se usa un fondo liso.")
         return [Image.new("RGB", (1080, 1920), (120, 60, 60))]
-    r = requests.get("https://api.pexels.com/v1/search", headers={"Authorization": clave},
-                     params={"query": busqueda, "orientation": "portrait", "per_page": 15},
-                     timeout=60)
-    if not r.ok:
-        sys.exit(f"Pexels respondió con error {r.status_code}")
-    hallazgos = r.json().get("photos", [])
-    if not hallazgos:
-        sys.exit("Pexels no encontró fotos para esa búsqueda")
-    elegidas = random.sample(hallazgos, min(len(frases), len(hallazgos)))
-    salida = []
-    for f in elegidas:
-        d = requests.get(f["src"]["large2x"], timeout=60)
-        d.raise_for_status()
-        salida.append(Image.open(io.BytesIO(d.content)).convert("RGB"))
-    return salida
+    try:
+        r = requests.get("https://pixabay.com/api/", timeout=60,
+                         params={"key": clave, "q": busqueda[:100], "image_type": "photo",
+                                 "orientation": "vertical", "safesearch": "true", "per_page": 15})
+        if not r.ok:
+            sys.exit(f"Pixabay respondió con error {r.status_code}")
+        hallazgos = r.json().get("hits", [])
+        if not hallazgos:
+            sys.exit("Pixabay no encontró fotos para esa búsqueda")
+        salida = []
+        for f in random.sample(hallazgos, min(len(frases), len(hallazgos))):
+            d = requests.get(f["largeImageURL"], timeout=60)
+            d.raise_for_status()
+            salida.append(Image.open(io.BytesIO(d.content)).convert("RGB"))
+        return salida
+    except requests.RequestException:
+        # No se imprime el error: la dirección contiene la clave.
+        sys.exit("No se pudo descargar las fotos de Pixabay")
 
 
 def partir(d, texto, fuente, ancho):
