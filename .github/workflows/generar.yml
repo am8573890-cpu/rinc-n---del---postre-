@@ -16,7 +16,7 @@ on:
         required: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   generar:
@@ -40,3 +40,13 @@ jobs:
           path: |
             imagen.jpg
             video.mp4
+      - name: Publicar para verlos en el navegador
+        run: |
+          mkdir /tmp/res && cp imagen.jpg video.mp4 /tmp/res/
+          cd /tmp/res && git init -q -b resultados
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add . && git commit -qm "Ultimo resultado"
+          git push -qf "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}" resultados
+        env:
+          GH_TOKEN: ${{ github.token }}
